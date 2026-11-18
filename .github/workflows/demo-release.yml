@@ -120,7 +120,8 @@ jobs:
         with:
           version: ${{ inputs.qt_version }}
           arch: ${{ matrix.qt_arch }}
-          modules: 'qtquick3d qtshadertools'
+          # qtquicktimeline: von QtQuick3D gebraucht, sonst findet macdeployqt QtQuickTimeline nicht
+          modules: 'qtquick3d qtshadertools qtquicktimeline'
           tools: ${{ runner.os == 'Windows' && 'tools_mingw1510 tools_ninja tools_cmake' || '' }}
           # aqtinstall 3.3.0 (letztes PyPI-Release) kennt die neue Ordnerstruktur des Qt-Spiegels
           # für Windows ab Qt 6.11 nicht; Fix ist miurahr/aqtinstall#1000 (gemergt 03/2026, kein Release).
@@ -161,6 +162,7 @@ jobs:
             -Repo "${{ inputs.gui_repo }}" -Ref "${{ inputs.gui_ref }}" `
             -QtDir "$env:QT_ROOT_DIR" -MinGwBin "$($mingw.FullName)\bin" `
             -PgRoot 'C:\msys64-pg\msys64\mingw64' -Out out\gui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }  # sonst folgt nur ein irreführender Copy-Item-Fehler
           Copy-Item build\out\gui.sha out\gui\GUI_SHA
 
       - name: Größe

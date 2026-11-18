@@ -22,7 +22,8 @@ $OutDir = Join-Path $Root 'build\out'
 if (-not $Out) { $Out = Join-Path $Root 'gui' }
 function Fail($m) { Write-Host "Fehler: $m" -ForegroundColor Red; exit 1 }
 function Info($m) { Write-Host "==> $m" -ForegroundColor Cyan }
-function Run { param([string]$Exe, [string[]]$Args) & $Exe @Args; if ($LASTEXITCODE -ne 0) { Fail "$Exe $($Args -join ' ') (Exit $LASTEXITCODE)" } }
+# Nicht "$Args" nennen: automatische Variable in PowerShell, käme im Funktionskörper leer an
+function Run { param([string]$Exe, [string[]]$ArgList) & $Exe @ArgList; if ($LASTEXITCODE -ne 0) { Fail "$Exe $($ArgList -join ' ') (Exit $LASTEXITCODE)" } }
 
 if (-not $QtDir -or -not (Test-Path "$QtDir\lib\cmake\Qt6")) { Fail 'Qt nicht gefunden: -QtDir auf z. B. C:\Qt\6.12.0\mingw_64 setzen' }
 if ($MinGwBin) { $env:PATH = "$MinGwBin;$env:PATH" }

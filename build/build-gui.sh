@@ -43,6 +43,8 @@ command -v "$cmake_bin" >/dev/null 2>&1 || [[ -x "$cmake_bin" ]] || die "cmake n
 gen=(); command -v ninja >/dev/null 2>&1 && gen=(-G Ninja)
 
 mkdir -p "$OUT" "$outdir"
+# Absolut machen: beim Packen wird ins Build-Verzeichnis gewechselt (ditto unter macOS)
+outdir="$(cd "$outdir" && pwd)"
 # --- Quelle ---------------------------------------------------------------------------------
 if [[ -z "$src" ]]; then
     src="$OUT/gui-src"
@@ -127,6 +129,24 @@ else
     [[ -n "$app" ]] || die "Kein .app-Bundle in $build"
     info "macdeployqt $app"
     "$qt_dir/bin/macdeployqt" "$app" -qmldir="$src" -always-overwrite
+    # Der psql-Treiber aus dem Qt-Installer ist gegen Postgres.app gelinkt
+    # (/Applications/Postgres.app/.../libpq.5.dylib); auf die von macdeployqt gebündelte libpq
+    # (brew, über die App selbst) umbiegen
+    fw="$app/Contents/Frameworks"; drivers="$app/Contents/PlugIns/sqldrivers"
+    psql="$drivers/libqsqlpsql.dylib"
+    [[ -f "$psql" ]] || die "PostgreSQL-Treiber fehlt im Bundle: $psql"
+    [[ -f "$fw/libpq.5.dylib" ]] || die "libpq.5.dylib wurde nicht nach $fw gebündelt (brew install libpq?)"
+    old_pq="$(otool -L "$psql" | awk '/libpq\.5\.dylib/ {print $1; exit}')"
+    if [[ -n "$old_pq" && "$old_pq" != @* ]]; then
+        info "psql-Treiber: $old_pq -> @executable_path/../Frameworks/libpq.5.dylib"
+        install_name_tool -change "$old_pq" "@executable_path/../Frameworks/libpq.5.dylib" "$psql"
+    fi
+    # Nur PostgreSQL wird gebraucht; Mimer/ODBC haben keine Client-Bibliotheken im Bundle
+    rm -f "$drivers/libqsqlmimer.dylib" "$drivers/libqsqlodbc.dylib"
+    # macdeployqt und install_name_tool machen Signaturen ungültig; auf arm64 startet ungültig
+    # signierter Code nicht -> ad hoc neu signieren
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app" || die "Signatur des Bundles ungültig"
     archive="$outdir/macos-$ARCH.zip"
     rm -f "$archive"
     ( cd "$build" && ditto -c -k --keepParent "$(basename "$app")" "$archive" )

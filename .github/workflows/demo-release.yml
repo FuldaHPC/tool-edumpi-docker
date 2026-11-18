@@ -276,6 +276,13 @@ jobs:
             psql -U edumpi -d edumpi -tA -c "select count(*) from edumpi_running_data where edumpi_run_id = $job")
           echo "Messdaten für Run $job: $rows Zeilen"
           (( rows > 0 ))
+      - name: Host-Bibliotheken für die AppImage
+        # AppImages bündeln OpenGL, Fontconfig usw. absichtlich nicht (liegen auf jedem
+        # Desktop-Linux); dem Runner-Image fehlen sie (libOpenGL.so.0). Mesa für Software-OpenGL.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopengl0 libgl1 libegl1 libglx-mesa0 \
+            libgl1-mesa-dri libfontconfig1 libfreetype6 libxkbcommon0 libdbus-1-3
       - name: GUI headless (--selftest verbindet DB und Cluster über die Demo-Datei)
         run: |
           mkdir -p .run/gui && tar xzf gui/linux-x86_64.tar.gz -C .run/gui

@@ -1,10 +1,12 @@
 # Baut eine neue Demo-Version: Node-Image (amd64 + arm64), GUI (Linux, macOS, Windows), Smoke-Test,
-# dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch force-pushen, von dem
-# der Workflow gestartet wurde. Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
+# dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch $RELEASE_BRANCH
+# force-pushen (wird angelegt, falls er fehlt). Veröffentlichen nur bei Start auf master; auf
+# anderen Branches ist nur dry_run erlaubt. master selbst wird nie überschrieben.
+# Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
 # wie der lokale Test (build/*.sh, build/*.ps1, start.sh).
 #
-# Voraussetzungen im Repo: Actions aktiviert, Branch-Schutz erlaubt Force-Push durch Actions
-# (oder kein Schutz). Für ubuntu-24.04-arm (kostenlos nur in öffentlichen Repos) muss das Repo
+# Voraussetzungen im Repo: Actions aktiviert, Workflow-Rechte "Read and write", kein Branch-Schutz
+# auf $RELEASE_BRANCH (Force-Push durch Actions). Für ubuntu-24.04-arm (kostenlos nur in öffentlichen Repos) muss das Repo
 # öffentlich sein, sonst schlägt der arm64-Job an.
 name: Demo release
 
@@ -49,10 +51,25 @@ permissions:
 
 env:
   IMAGE_LIMIT_MB: 95
+  RELEASE_BRANCH: demo-release
 
 jobs:
   # ------------------------------------------------------------------------------------------
+  # Vor dem Bauen abbrechen statt nach 30 min: veröffentlicht wird nur der Stand von master
+  guard:
+    name: Start prüfen
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Veröffentlichen nur von master
+        if: ${{ !inputs.dry_run && github.ref_name != 'master' }}
+        run: |
+          echo "::error::Veröffentlichen nur bei Start auf master (gestartet auf ${{ github.ref_name }}). Für Tests dry_run aktivieren."
+          exit 1
+      - run: echo "Start auf ${{ github.ref_name }}, dry_run=${{ inputs.dry_run }}, Ziel $RELEASE_BRANCH"
+
+  # ------------------------------------------------------------------------------------------
   node-image:
+    needs: [guard]
     name: Node-Image ${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -97,6 +114,7 @@ jobs:
 
   # ------------------------------------------------------------------------------------------
   gui:
+    needs: [guard]
     name: GUI ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -311,4 +329,4 @@ jobs:
           git commit -q -m "${{ inputs.demo_name }} (EduMPI ${edumpi_short}, GUI ${gui_short})" \
             -m "Node-Image amd64/arm64, GUI Linux/macOS/Windows, Beispiele, demo.lock mit Prüfsummen."
           git log --stat -1 | head -40
-          git push --force origin "HEAD:${{ github.ref_name }}"
+          git push --force origin "HEAD:refs/heads/$RELEASE_BRANCH"   # legt den Branch an, falls er fehlt

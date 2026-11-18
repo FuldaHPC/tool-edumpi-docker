@@ -212,6 +212,16 @@ jobs:
           SSH="ssh -p $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes dev@127.0.0.1"
           SCP="scp -P $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes"
           $SSH 'mkdir -p ~/eduMPI_files'
+          # mpirun bindet je Rank 2 physische Kerne (--map-by :PE=2), Slurm zählt aber Threads.
+          # Ohne cgroups sieht mpirun die Kerne des Runners; private Repos bekommen nur 2 vCPUs
+          # (= 1 Kern mit Hyperthreading) -> "Out of resource". Nur dann auf Threads ausweichen.
+          cores=$(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l)
+          lscpu | grep -E '^CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)' || true
+          hwt=""
+          if (( cores < 2 )); then
+            hwt="--use-hwthread-cpus"
+            echo "::notice::Runner hat nur $cores physischen Kern, mpirun nutzt Hardware-Threads (nur Smoke-Test)"
+          fi
           cat > /tmp/job.sh <<JOB
           #!/usr/bin/env bash
           #SBATCH --partition=all
@@ -220,7 +230,7 @@ jobs:
           export DB_HOST=127.0.0.1 DB_PORT=$EDUMPI_DB_PORT DB_NAME=edumpi DB_USER=edumpi DB_PW=edumpi
           export OMPI_MCA_coll_han_priority=0 EDUMPI_PROGRAM=smoke.c
           /opt/edumpi/bin/mpicc smoke.c -o smoke -lm
-          /opt/edumpi/bin/mpirun -n \$SLURM_NTASKS --map-by :PE=2 --mca pml ob1 ./smoke
+          /opt/edumpi/bin/mpirun -n \$SLURM_NTASKS --map-by :PE=2 $hwt --mca pml ob1 ./smoke
           JOB
           cat > /tmp/smoke.c <<'SRC'
           #include <mpi.h>

@@ -106,7 +106,7 @@ jobs:
             runner: ubuntu-22.04
             qt_arch: linux_gcc_64
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-15   # macos-14 wurde am 02.11.2026 von GitHub abgeschaltet
             qt_arch: clang_64
           - name: windows-x86_64
             runner: windows-latest
@@ -121,7 +121,11 @@ jobs:
           version: ${{ inputs.qt_version }}
           arch: ${{ matrix.qt_arch }}
           modules: 'qtquick3d qtshadertools'
-          tools: ${{ runner.os == 'Windows' && 'tools_mingw1310 tools_ninja tools_cmake' || '' }}
+          tools: ${{ runner.os == 'Windows' && 'tools_mingw1510 tools_ninja tools_cmake' || '' }}
+          # aqtinstall 3.3.0 (letztes PyPI-Release) kennt die neue Ordnerstruktur des Qt-Spiegels
+          # für Windows ab Qt 6.11 nicht; Fix ist miurahr/aqtinstall#1000 (gemergt 03/2026, kein Release).
+          # Sobald aqtinstall > 3.3.0 erscheint, Zeile entfernen.
+          aqtsource: ${{ runner.os == 'Windows' && 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b' || '' }}
           cache: true
 
       - name: Abhängigkeiten (Linux)

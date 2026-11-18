@@ -1,7 +1,7 @@
 ﻿<#
 Baut die EduMPI-GUI als Demo-Build unter Windows (MinGW) und packt den windeployqt-Ordner nach
 gui\windows-x86_64.zip. Läuft lokal und im Release-Workflow gleich.
-  powershell -File build\build-gui.ps1 -QtDir C:\Qt\6.12.0\mingw_64 -MinGwBin C:\Qt\Tools\mingw1310_64\bin -PgRoot C:\msys64\mingw64
+  powershell -File build\build-gui.ps1 -QtDir C:\Qt\6.12.0\mingw_64 -MinGwBin C:\Qt\Tools\mingw1510_64\bin -PgRoot C:\msys64\mingw64
   Optionen: -Repo URL  -Ref REF  -Src PFAD (lokaler Checkout statt Klon)  -Out DIR (Standard gui\)
 Voraussetzungen: Qt 6 (mingw_64) mit Quick3D, der dazu passende MinGW (Qt\Tools\mingw*), Ninja
 und CMake (Qt\Tools oder PATH), libpq aus MSYS2 (mingw-w64-x86_64-postgresql) unter -PgRoot.

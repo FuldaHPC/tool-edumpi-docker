@@ -28,9 +28,9 @@ on:
         required: true
         default: 'https://github.com/Sithies/EduMPI_GUI'
       gui_ref:
-        description: 'GUI-Branch, Tag oder Commit (Demo-Modus nötig)'
+        description: 'GUI-Branch, Tag oder Commit (Demo-Modus nötig, bis demo-mode in master ist)'
         required: true
-        default: 'master'
+        default: 'feature/demo-mode'
       qt_version:
         description: 'Qt-Version für den GUI-Build'
         required: true

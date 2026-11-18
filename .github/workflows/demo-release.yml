@@ -320,6 +320,15 @@ jobs:
           cat demo.lock
           echo "edumpi_short=${edumpi_sha:0:7}" >> "$GITHUB_ENV"
           echo "gui_short=${gui_sha:0:7}" >> "$GITHUB_ENV"
+      - name: Release-Inhalt auf das für Nutzer Nötige kürzen
+        run: |
+          # Build-Skripte braucht nur master; die Workflow-Datei bleibt, weil GitHub "Run workflow"
+          # nur anbietet, wenn sie auf dem Standard-Branch liegt
+          rm -rf build
+          # README ohne den Entwickler-Teil (ab "## Für Entwickler"), dafür Hinweis auf master
+          awk '/^## Für Entwickler/{exit} {print}' README.md > README.release
+          printf '## Quellcode und Build\n\nBuild-Skripte, Workflow-Beschreibung und technische Doku liegen im Branch\n[`master`](../../tree/master). Dieser Branch wird bei jeder neuen Demo komplett ersetzt.\n' >> README.release
+          mv README.release README.md
       - name: Orphan-Commit erzeugen und force-pushen
         run: |
           git config user.name "edumpi-demo-bot"

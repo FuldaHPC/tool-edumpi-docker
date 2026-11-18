@@ -1,0 +1,52 @@
+# EduMPI-Demo: TimescaleDB + Login-Container (Slurm-Controller, SSH) + Rechenknoten.
+# Die Rechenknoten node1..nodeN stehen in .run/nodes.yml, das start.sh passend zur Anzahl
+# erzeugt (Compose-Replicas haben keine festen Hostnamen, Slurm braucht sie aber).
+# Nicht direkt aufrufen, sondern über start.sh / start.ps1 (Engine-Wahl, Ports, Prüfsummen).
+
+services:
+  db:
+    image: ${TIMESCALE_IMAGE:-timescale/timescaledb:latest-pg17}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-edumpi}
+      POSTGRES_USER: ${POSTGRES_USER:-edumpi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edumpi}
+      TZ: UTC
+    volumes:
+      - edumpi-db:/var/lib/postgresql/data
+      # Schema aus EduMPI/EduStore; läuft nur beim allerersten Start (leeres Volume)
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    security_opt: ["label=disable"]
+    ports:
+      - "127.0.0.1:${EDUMPI_DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edumpi} -d ${POSTGRES_DB:-edumpi}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  login:
+    image: ${NODE_IMAGE:-edumpi-demo-node:local}
+    hostname: login
+    # Entrypoint braucht root (munge, sshd, Slurm); unter rootless Podman ist das der Nutzer selbst
+    user: "0:0"
+    shm_size: 1gb
+    environment:
+      EDUMPI_ROLE: login
+      EDUMPI_NODES: ${EDUMPI_NODES:-4}
+      EDUMPI_NODE_CPUS: ${EDUMPI_NODE_CPUS:-2}
+      EDUMPI_NODE_MEM: ${EDUMPI_NODE_MEM:-1000}
+      EDUMPI_DB_PORT: ${EDUMPI_DB_PORT:-5432}
+      TZ: ${EDUMPI_TZ:-UTC}
+    volumes:
+      - demo-home:/home/dev
+      - slurm-state:/var/lib/slurm/slurmctld
+    ports:
+      - "127.0.0.1:${EDUMPI_SSH_PORT:-2222}:22"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  edumpi-db:
+  demo-home:
+  slurm-state:

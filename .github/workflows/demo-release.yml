@@ -1,0 +1,298 @@
+# Baut eine neue Demo-Version: Node-Image (amd64 + arm64), GUI (Linux, macOS, Windows), Smoke-Test,
+# dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch force-pushen, von dem
+# der Workflow gestartet wurde. Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
+# wie der lokale Test (build/*.sh, build/*.ps1, start.sh).
+#
+# Voraussetzungen im Repo: Actions aktiviert, Branch-Schutz erlaubt Force-Push durch Actions
+# (oder kein Schutz). Für ubuntu-24.04-arm (kostenlos nur in öffentlichen Repos) muss das Repo
+# öffentlich sein, sonst schlägt der arm64-Job an.
+name: Demo release
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo_name:
+        description: 'Name der Demo (kein Versionsschema wie bei der GUI), z. B. "Demo 1"'
+        required: true
+        default: 'Demo 1'
+      edumpi_repo:
+        description: 'EduMPI-Repo'
+        required: true
+        default: 'https://github.com/Sithies/EduMPI'
+      edumpi_ref:
+        description: 'EduMPI-Branch, Tag oder Commit (muss dev/ enthalten, bis dev-container in master ist)'
+        required: true
+        default: 'feature/dev-container'
+      gui_repo:
+        description: 'GUI-Repo'
+        required: true
+        default: 'https://github.com/Sithies/EduMPI_GUI'
+      gui_ref:
+        description: 'GUI-Branch, Tag oder Commit (Demo-Modus nötig)'
+        required: true
+        default: 'master'
+      qt_version:
+        description: 'Qt-Version für den GUI-Build'
+        required: true
+        default: '6.12.0'
+      arm64:
+        description: 'Node-Image auch für arm64 bauen (Runner ubuntu-24.04-arm, in privaten Repos evtl. nicht verfügbar)'
+        type: boolean
+        default: true
+      dry_run:
+        description: 'Nur bauen und testen, nichts pushen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  IMAGE_LIMIT_MB: 95
+
+jobs:
+  # ------------------------------------------------------------------------------------------
+  node-image:
+    name: Node-Image ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 nur mit Input "arm64" (fromJSON, weil include keine Bedingungen kennt)
+        include: ${{ fromJSON(inputs.arm64 && '[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-24.04"}]') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image-Tag aus dem Demo-Namen
+        id: tag
+        run: |
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" --out /tmp/lock >/dev/null
+          echo "tag=$(sed -n 's/^NODE_IMAGE_TAG=//p' /tmp/lock)" >> "$GITHUB_OUTPUT"
+      - name: Bauen, packen, messen
+        run: |
+          build/build-node-local.sh --engine docker \
+            --repo "${{ inputs.edumpi_repo }}" --ref "${{ inputs.edumpi_ref }}" \
+            --tag "${{ steps.tag.outputs.tag }}" --out out/image | tee build.log
+          docker run --rm --entrypoint cat "${{ steps.tag.outputs.tag }}" /etc/edumpi/EDUMPI_SHA > out/image/EDUMPI_SHA
+      - name: Größenlimit prüfen
+        run: |
+          f=out/image/edumpi-node-${{ matrix.arch }}.tar.gz
+          size=$(stat -c %s "$f")
+          echo "$f: $(( size / 1000000 )) MB"
+          if (( size > IMAGE_LIMIT_MB * 1000000 )); then
+            echo "::error::Node-Image ${{ matrix.arch }} ist größer als $IMAGE_LIMIT_MB MB (Variante 'direkt im Repo')"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: out/image/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'amd64'
+        with:
+          name: examples
+          path: examples/*.c
+          if-no-files-found: error
+          retention-days: 7
+
+  # ------------------------------------------------------------------------------------------
+  gui:
+    name: GUI ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-22.04
+            qt_arch: linux_gcc_64
+          - name: macos-arm64
+            runner: macos-14
+            qt_arch: clang_64
+          - name: windows-x86_64
+            runner: windows-latest
+            qt_arch: win64_mingw
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt installieren
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ inputs.qt_version }}
+          arch: ${{ matrix.qt_arch }}
+          modules: 'qtquick3d qtshadertools'
+          tools: ${{ runner.os == 'Windows' && 'tools_mingw1310 tools_ninja tools_cmake' || '' }}
+          cache: true
+
+      - name: Abhängigkeiten (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libpq-dev pkg-config ninja-build \
+            libfuse2 libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 patchelf
+      - name: Abhängigkeiten (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libpq ninja
+      - name: Abhängigkeiten (Windows, libpq aus MSYS2)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-postgresql
+          location: C:\msys64-pg
+
+      - name: GUI bauen und packen (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          build/build-gui.sh --repo "${{ inputs.gui_repo }}" --ref "${{ inputs.gui_ref }}" \
+            --qt-dir "$QT_ROOT_DIR" --out out/gui
+          cp build/out/gui.sha out/gui/GUI_SHA
+      - name: GUI bauen und packen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory -Filter 'mingw*' | Select-Object -First 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File build\build-gui.ps1 `
+            -Repo "${{ inputs.gui_repo }}" -Ref "${{ inputs.gui_ref }}" `
+            -QtDir "$env:QT_ROOT_DIR" -MinGwBin "$($mingw.FullName)\bin" `
+            -PgRoot 'C:\msys64-pg\msys64\mingw64' -Out out\gui
+          Copy-Item build\out\gui.sha out\gui\GUI_SHA
+
+      - name: Größe
+        shell: bash
+        run: ls -l out/gui/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.name }}
+          path: out/gui/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ------------------------------------------------------------------------------------------
+  smoke-test:
+    name: Smoke-Test (Linux, amd64)
+    needs: [node-image, gui]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-amd64
+          path: image/
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-linux-x86_64
+          path: gui/
+      - name: demo.lock für den Test schreiben
+        run: |
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" \
+            --edumpi-repo "${{ inputs.edumpi_repo }}" --edumpi-ref "${{ inputs.edumpi_ref }}" --edumpi-sha "$(cat image/EDUMPI_SHA)" \
+            --gui-repo "${{ inputs.gui_repo }}" --gui-ref "${{ inputs.gui_ref }}" --gui-sha "$(cat gui/GUI_SHA)"
+          cat demo.lock
+      - name: Stack starten (wie ein Tester, ohne GUI)
+        run: ./start.sh -y --no-gui --nodes 2
+      - name: Schema und Nodes prüfen
+        run: |
+          set -x
+          docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T db \
+            psql -U edumpi -d edumpi -c '\dt' | grep -q edumpi_running_data
+          docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T login sinfo -N
+      - name: MPI-Job wie aus der GUI absetzen und Messdaten prüfen
+        run: |
+          set -euo pipefail
+          . .run/ports
+          SSH="ssh -p $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes dev@127.0.0.1"
+          SCP="scp -P $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes"
+          $SSH 'mkdir -p ~/eduMPI_files'
+          cat > /tmp/job.sh <<JOB
+          #!/usr/bin/env bash
+          #SBATCH --partition=all
+          #SBATCH --ntasks=2
+          #SBATCH --cpus-per-task=2
+          export DB_HOST=127.0.0.1 DB_PORT=$EDUMPI_DB_PORT DB_NAME=edumpi DB_USER=edumpi DB_PW=edumpi
+          export OMPI_MCA_coll_han_priority=0 EDUMPI_PROGRAM=smoke.c
+          /opt/edumpi/bin/mpicc smoke.c -o smoke -lm
+          /opt/edumpi/bin/mpirun -n \$SLURM_NTASKS --map-by :PE=2 --mca pml ob1 ./smoke
+          JOB
+          cat > /tmp/smoke.c <<'SRC'
+          #include <mpi.h>
+          #include <stdio.h>
+          int main(int argc, char **argv) {
+              int rank, size, i, buf = 0;
+              MPI_Init(&argc, &argv);
+              MPI_Comm_rank(MPI_COMM_WORLD, &rank); MPI_Comm_size(MPI_COMM_WORLD, &size);
+              for (i = 0; i < 2000; i++) {
+                  if (rank == 0) { MPI_Send(&i, 1, MPI_INT, 1 % size, 0, MPI_COMM_WORLD); MPI_Recv(&buf, 1, MPI_INT, 1 % size, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE); }
+                  else if (rank == 1) { MPI_Recv(&buf, 1, MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE); MPI_Send(&buf, 1, MPI_INT, 0, 0, MPI_COMM_WORLD); }
+                  MPI_Bcast(&buf, 1, MPI_INT, 0, MPI_COMM_WORLD);
+              }
+              if (rank == 0) printf("smoke ok, %d ranks\n", size);
+              MPI_Finalize(); return 0;
+          }
+          SRC
+          $SCP /tmp/job.sh /tmp/smoke.c dev@127.0.0.1:eduMPI_files/
+          job=$($SSH 'cd ~/eduMPI_files && chmod +x job.sh && nix-shell -p --run "sbatch --parsable ./job.sh"')
+          echo "Job $job"
+          for i in $(seq 60); do st=$($SSH "squeue -j $job -h -o %T"); [[ -z "$st" ]] && break; sleep 2; done
+          $SSH "cat eduMPI_files/slurm-$job.out"
+          $SSH "grep -q 'smoke ok' eduMPI_files/slurm-$job.out"
+          rows=$(docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T db \
+            psql -U edumpi -d edumpi -tA -c "select count(*) from edumpi_running_data where edumpi_run_id = $job")
+          echo "Messdaten für Run $job: $rows Zeilen"
+          (( rows > 0 ))
+      - name: GUI headless (--selftest verbindet DB und Cluster über die Demo-Datei)
+        run: |
+          mkdir -p .run/gui && tar xzf gui/linux-x86_64.tar.gz -C .run/gui
+          app=$(find .run/gui -name '*.AppImage' | head -1); chmod +x "$app"
+          EDUMPI_DEMO_ENV="$PWD/.run/demo.env" QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 \
+            timeout 60 "$app" --selftest
+      - name: Aufräumen
+        if: always()
+        run: ./stop.sh --purge -y || true
+
+  # ------------------------------------------------------------------------------------------
+  assemble:
+    name: Zusammenbauen und veröffentlichen
+    needs: [smoke-test]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # aktueller Stand: Skripte, README, diese Workflow-Datei
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: image/
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gui-*
+          path: gui/
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: examples
+          path: examples/
+      - name: demo.lock schreiben
+        run: |
+          edumpi_sha=$(cat image/EDUMPI_SHA); gui_sha=$(cat gui/GUI_SHA)
+          rm -f image/EDUMPI_SHA gui/GUI_SHA image/.gitkeep gui/.gitkeep
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" \
+            --edumpi-repo "${{ inputs.edumpi_repo }}" --edumpi-ref "${{ inputs.edumpi_ref }}" --edumpi-sha "$edumpi_sha" \
+            --gui-repo "${{ inputs.gui_repo }}" --gui-ref "${{ inputs.gui_ref }}" --gui-sha "$gui_sha"
+          cat demo.lock
+          echo "edumpi_short=${edumpi_sha:0:7}" >> "$GITHUB_ENV"
+          echo "gui_short=${gui_sha:0:7}" >> "$GITHUB_ENV"
+      - name: Orphan-Commit erzeugen und force-pushen
+        run: |
+          git config user.name "edumpi-demo-bot"
+          git config user.email "edumpi-demo-bot@users.noreply.github.com"
+          git checkout --orphan demo-release
+          git add -A
+          git commit -q -m "${{ inputs.demo_name }} (EduMPI ${edumpi_short}, GUI ${gui_short})" \
+            -m "Node-Image amd64/arm64, GUI Linux/macOS/Windows, Beispiele, demo.lock mit Prüfsummen."
+          git log --stat -1 | head -40
+          git push --force origin "HEAD:${{ github.ref_name }}"

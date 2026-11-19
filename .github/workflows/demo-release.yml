@@ -1,7 +1,9 @@
 # Baut eine neue Demo-Version: Node-Image (amd64 + arm64), GUI (Linux, macOS, Windows), Smoke-Test,
 # dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch $RELEASE_BRANCH
-# force-pushen (wird angelegt, falls er fehlt). Veröffentlichen nur bei Start auf master; auf
-# anderen Branches ist nur dry_run erlaubt. master selbst wird nie überschrieben.
+# force-pushen (wird angelegt, falls er fehlt). $RELEASE_BRANCH ist die Eingabe release_branch:
+# Standard ist demo-release (die eigentliche Demo); ein anderer Name (demo-…) legt eine Testvariante auf
+# einem eigenen Branch ab, ohne die Demo zu überschreiben. Veröffentlichen nur bei Start auf master;
+# auf anderen Branches ist nur dry_run erlaubt. master selbst wird nie überschrieben.
 # Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
 # wie der lokale Test (build/*.sh, build/*.ps1, start.sh).
 #
@@ -41,6 +43,10 @@ on:
         description: 'Node-Image auch für arm64 bauen (Runner ubuntu-24.04-arm, in privaten Repos evtl. nicht verfügbar)'
         type: boolean
         default: true
+      release_branch:
+        description: 'Ziel-Branch (wird komplett überschrieben). demo-release = die eigentliche Demo; anderer Name mit demo- am Anfang = Testvariante auf eigenem Branch'
+        required: true
+        default: 'demo-release'
       dry_run:
         description: 'Nur bauen und testen, nichts pushen'
         type: boolean
@@ -51,7 +57,7 @@ permissions:
 
 env:
   IMAGE_LIMIT_MB: 95
-  RELEASE_BRANCH: demo-release
+  RELEASE_BRANCH: ${{ inputs.release_branch }}
 
 jobs:
   # ------------------------------------------------------------------------------------------
@@ -65,6 +71,17 @@ jobs:
         run: |
           echo "::error::Veröffentlichen nur bei Start auf master (gestartet auf ${{ github.ref_name }}). Für Tests dry_run aktivieren."
           exit 1
+      - name: Ziel-Branch prüfen
+        run: |
+          # Der Ziel-Branch wird per Force-Push ersetzt. Damit ein Tippfehler keinen Quell-Branch
+          # trifft: Name muss mit "demo-" beginnen, nie master, nie der Branch, auf dem der Workflow läuft
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$RELEASE_BRANCH" =~ ^demo-[A-Za-z0-9._/-]+$ ]] \
+            || fail "Ziel-Branch '$RELEASE_BRANCH': muss mit 'demo-' beginnen, danach nur Buchstaben, Ziffern und . _ / -"
+          git check-ref-format --branch "$RELEASE_BRANCH" >/dev/null \
+            || fail "Ziel-Branch '$RELEASE_BRANCH' ist kein gültiger Branch-Name"
+          [[ "$RELEASE_BRANCH" != master && "$RELEASE_BRANCH" != "$GITHUB_REF_NAME" ]] \
+            || fail "Ziel-Branch '$RELEASE_BRANCH' würde Quellcode überschreiben. Anderen Namen wählen."
       - run: echo "Start auf ${{ github.ref_name }}, dry_run=${{ inputs.dry_run }}, Ziel $RELEASE_BRANCH"
 
   # ------------------------------------------------------------------------------------------
@@ -345,13 +362,19 @@ jobs:
           else
             awk '/^## Für Entwickler/{exit} {print}' README.md > README.release
           fi
+          # Testvariante auf eigenem Branch: Hinweis oben, damit niemand sie für die Demo hält und
+          # der Klon den richtigen Branch nimmt
+          if [ "$RELEASE_BRANCH" != demo-release ]; then
+            note="> **Testvariante auf dem Branch \`$RELEASE_BRANCH\`, nicht die eigentliche Demo.** Klonen mit \`git clone --depth 1 -b $RELEASE_BRANCH https://github.com/$GITHUB_REPOSITORY.git\`, als ZIP vorher diesen Branch wählen."
+            { printf '%s\n\n' "$note"; cat README.release; } > README.tmp && mv README.tmp README.release
+          fi
           printf '\n## Quellcode und Build\n\nBuild-Skripte, Workflow-Beschreibung und technische Doku liegen im Branch\n[`master`](../../tree/master). Dieser Branch wird bei jeder neuen Demo komplett ersetzt.\n' >> README.release
           mv README.release README.md
       - name: Orphan-Commit erzeugen und force-pushen
         run: |
           git config user.name "edumpi-demo-bot"
           git config user.email "edumpi-demo-bot@users.noreply.github.com"
-          git checkout --orphan demo-release
+          git checkout --orphan "$RELEASE_BRANCH"
           git add -A
           git commit -q -m "${{ inputs.demo_name }} (EduMPI ${edumpi_short}, GUI ${gui_short})" \
             -m "Node-Image amd64/arm64, GUI Linux/macOS/Windows, Beispiele, demo.lock mit Prüfsummen."

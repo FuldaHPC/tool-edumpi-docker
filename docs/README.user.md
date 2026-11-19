@@ -39,7 +39,7 @@ Entweder als ZIP herunterladen (auf der Repo-Seite **Code → Download ZIP**) un
 klonen:
 
 ```sh
-git clone --depth 1 https://github.com/Sithies/tool-edumpi-docker-private-test.git
+git clone --depth 1 https://github.com/FuldaHPC/tool-edumpi-docker.git
 cd tool-edumpi-docker-private-test
 ```
 

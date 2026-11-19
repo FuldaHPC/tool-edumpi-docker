@@ -29,7 +29,7 @@ Das Node-Image liegt direkt im Repo (`image/`, rund 70 MB je Architektur). Nur d
 ## Schnellstart
 
 ```sh
-git clone https://github.com/Sithies/tool-edumpi-docker.git
+git clone https://github.com/FuldaHPC/tool-edumpi-docker.git
 cd tool-edumpi-docker
 ./start.sh          # Linux, macOS
 ```

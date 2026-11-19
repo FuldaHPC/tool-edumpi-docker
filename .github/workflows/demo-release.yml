@@ -1,7 +1,7 @@
 # Baut eine neue Demo-Version: Node-Image (amd64 + arm64), GUI (Linux, macOS, Windows), Smoke-Test,
 # dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch $RELEASE_BRANCH
 # force-pushen (wird angelegt, falls er fehlt). $RELEASE_BRANCH ist die Eingabe release_branch:
-# Standard ist demo-release (die eigentliche Demo); ein anderer Name (demo-…) legt eine Testvariante auf
+# Standard ist demo-release (die eigentliche Demo); ein anderer Name legt eine Testvariante auf
 # einem eigenen Branch ab, ohne die Demo zu überschreiben. Veröffentlichen nur bei Start auf master;
 # auf anderen Branches ist nur dry_run erlaubt. master selbst wird nie überschrieben.
 # Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
@@ -44,7 +44,7 @@ on:
         type: boolean
         default: true
       release_branch:
-        description: 'Ziel-Branch (wird komplett überschrieben). demo-release = die eigentliche Demo; anderer Name mit demo- am Anfang = Testvariante auf eigenem Branch'
+        description: 'Ziel-Branch (wird komplett überschrieben). demo-release = die eigentliche Demo; anderer Name = Testvariante auf eigenem Branch'
         required: true
         default: 'demo-release'
       dry_run:
@@ -73,11 +73,11 @@ jobs:
           exit 1
       - name: Ziel-Branch prüfen
         run: |
-          # Der Ziel-Branch wird per Force-Push ersetzt. Damit ein Tippfehler keinen Quell-Branch
-          # trifft: Name muss mit "demo-" beginnen, nie master, nie der Branch, auf dem der Workflow läuft
+          # Der Ziel-Branch wird per Force-Push ersetzt: nie master, nie der Branch, auf dem der
+          # Workflow läuft, und nur ein gültiger, einfacher Branch-Name
           fail() { echo "::error::$1"; exit 1; }
-          [[ "$RELEASE_BRANCH" =~ ^demo-[A-Za-z0-9._/-]+$ ]] \
-            || fail "Ziel-Branch '$RELEASE_BRANCH': muss mit 'demo-' beginnen, danach nur Buchstaben, Ziffern und . _ / -"
+          [[ "$RELEASE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+            || fail "Ziel-Branch '$RELEASE_BRANCH': nur Buchstaben, Ziffern und . _ / - erlaubt"
           git check-ref-format --branch "$RELEASE_BRANCH" >/dev/null \
             || fail "Ziel-Branch '$RELEASE_BRANCH' ist kein gültiger Branch-Name"
           [[ "$RELEASE_BRANCH" != master && "$RELEASE_BRANCH" != "$GITHUB_REF_NAME" ]] \

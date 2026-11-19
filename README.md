@@ -139,8 +139,9 @@ Der Ziel-Branch ist die Eingabe `release_branch`. Der Standard `demo-release` is
 Demo und bleibt dauerhaft bestehen. Mit einem anderen Namen (z. B. `demo-test-gui`) und anderen
 Werten für `edumpi_ref` bzw. `gui_ref` entsteht eine Testvariante auf einem eigenen Branch, die
 die Demo nicht überschreibt und die man danach wieder löschen kann. Ihre README bekommt oben einen
-Hinweis mit dem passenden `git clone -b`. Der Name muss mit `demo-` beginnen, damit ein Tippfehler
-keinen Quell-Branch überschreibt.
+Hinweis mit dem passenden `git clone -b`. Der Name ist frei wählbar; gesperrt sind nur `master` und
+der Branch, auf dem der Workflow läuft. Vorsicht: Ein vorhandener Branch mit diesem Namen wird
+komplett überschrieben.
 
 ### Demo-Modus der GUI
 

@@ -133,7 +133,14 @@ build/write-lock.sh --demo-name "lokal" --edumpi-ref master --gui-ref master
 Der Workflow baut das Node-Image nativ auf `ubuntu-24.04` und `ubuntu-24.04-arm`, die GUI auf
 `ubuntu-22.04`, `macos-14` und `windows-latest`, startet den Stack im Smoke-Test, schickt einen
 MPI-Job ab, prüft die Messdaten in der Datenbank und schreibt dann mit `dry_run = false` einen
-Orphan-Commit mit allem auf den Branch, von dem er gestartet wurde (Force-Push, flache Historie).
+Orphan-Commit mit allem auf den Ziel-Branch (Force-Push, flache Historie).
+
+Der Ziel-Branch ist die Eingabe `release_branch`. Der Standard `demo-release` ist die eigentliche
+Demo und bleibt dauerhaft bestehen. Mit einem anderen Namen (z. B. `demo-test-gui`) und anderen
+Werten für `edumpi_ref` bzw. `gui_ref` entsteht eine Testvariante auf einem eigenen Branch, die
+die Demo nicht überschreibt und die man danach wieder löschen kann. Ihre README bekommt oben einen
+Hinweis mit dem passenden `git clone -b`. Der Name muss mit `demo-` beginnen, damit ein Tippfehler
+keinen Quell-Branch überschreibt.
 
 ### Demo-Modus der GUI
 

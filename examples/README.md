@@ -1,8 +1,8 @@
 # Beispielprogramme
 
 Zum Ausprobieren der Demo ohne eigenen Code. In der GUI rechts unter „MPI Application“ eine
-`.c`-Datei aus diesem Ordner wählen, als Programmname den Dateinamen ohne `.c` eintragen, die
-Anzahl der Prozesse wählen (Obergrenze steht im Feld) und „Start MPI-Program“ drücken.
+`.c`-Datei aus diesem Ordner wählen (der Programmname wird dabei ausgefüllt), die Anzahl der
+Prozesse wählen (Obergrenze steht im Feld) und „Start MPI-Program“ drücken.
 
 | Datei | Was man sieht |
 | --- | --- |

@@ -1,0 +1,382 @@
+# Baut eine neue Demo-Version: Node-Image (amd64 + arm64), GUI (Linux, macOS, Windows), Smoke-Test,
+# dann demo.lock schreiben und alles als EINEN Orphan-Commit auf den Branch $RELEASE_BRANCH
+# force-pushen (wird angelegt, falls er fehlt). $RELEASE_BRANCH ist die Eingabe release_branch:
+# Standard ist demo-release (die eigentliche Demo); ein anderer Name legt eine Testvariante auf
+# einem eigenen Branch ab, ohne die Demo zu überschreiben. Veröffentlichen nur bei Start auf master;
+# auf anderen Branches ist nur dry_run erlaubt. master selbst wird nie überschrieben.
+# Nur manuell (workflow_dispatch). Die Jobs rufen dieselben Skripte
+# wie der lokale Test (build/*.sh, build/*.ps1, start.sh).
+#
+# Voraussetzungen im Repo: Actions aktiviert, Workflow-Rechte "Read and write", kein Branch-Schutz
+# auf $RELEASE_BRANCH (Force-Push durch Actions). Für ubuntu-24.04-arm (kostenlos nur in öffentlichen Repos) muss das Repo
+# öffentlich sein, sonst schlägt der arm64-Job an.
+name: Demo release
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo_name:
+        description: 'Name der Demo (kein Versionsschema wie bei der GUI), z. B. "Demo 1"'
+        required: true
+        default: 'Demo 1'
+      edumpi_repo:
+        description: 'Repo der Messbibliothek (EduMPI_measurement)'
+        required: true
+        default: 'https://github.com/Sithies/EduMPI_measurement'
+      edumpi_ref:
+        description: 'EduMPI_measurement-Branch, Tag oder Commit (muss dev/ enthalten, bis dev-container in main ist)'
+        required: true
+        default: 'feature/dev-container'
+      gui_repo:
+        description: 'GUI-Repo'
+        required: true
+        default: 'https://github.com/Sithies/EduMPI_GUI'
+      gui_ref:
+        description: 'GUI-Branch, Tag oder Commit (Demo-Modus nötig, bis demo-mode in master ist)'
+        required: true
+        default: 'feature/demo-mode'
+      qt_version:
+        description: 'Qt-Version für den GUI-Build'
+        required: true
+        default: '6.12.0'
+      arm64:
+        description: 'Node-Image auch für arm64 bauen (Runner ubuntu-24.04-arm, in privaten Repos evtl. nicht verfügbar)'
+        type: boolean
+        default: true
+      release_branch:
+        description: 'Ziel-Branch (wird komplett überschrieben). demo-release = die eigentliche Demo; anderer Name = Testvariante auf eigenem Branch'
+        required: true
+        default: 'demo-release'
+      dry_run:
+        description: 'Nur bauen und testen, nichts pushen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  IMAGE_LIMIT_MB: 95
+  RELEASE_BRANCH: ${{ inputs.release_branch }}
+
+jobs:
+  # ------------------------------------------------------------------------------------------
+  # Vor dem Bauen abbrechen statt nach 30 min: veröffentlicht wird nur der Stand von master
+  guard:
+    name: Start prüfen
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Veröffentlichen nur von master
+        if: ${{ !inputs.dry_run && github.ref_name != 'master' }}
+        run: |
+          echo "::error::Veröffentlichen nur bei Start auf master (gestartet auf ${{ github.ref_name }}). Für Tests dry_run aktivieren."
+          exit 1
+      - name: Ziel-Branch prüfen
+        run: |
+          # Der Ziel-Branch wird per Force-Push ersetzt: nie master, nie der Branch, auf dem der
+          # Workflow läuft, und nur ein gültiger, einfacher Branch-Name
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$RELEASE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+            || fail "Ziel-Branch '$RELEASE_BRANCH': nur Buchstaben, Ziffern und . _ / - erlaubt"
+          git check-ref-format --branch "$RELEASE_BRANCH" >/dev/null \
+            || fail "Ziel-Branch '$RELEASE_BRANCH' ist kein gültiger Branch-Name"
+          [[ "$RELEASE_BRANCH" != master && "$RELEASE_BRANCH" != "$GITHUB_REF_NAME" ]] \
+            || fail "Ziel-Branch '$RELEASE_BRANCH' würde Quellcode überschreiben. Anderen Namen wählen."
+      - run: echo "Start auf ${{ github.ref_name }}, dry_run=${{ inputs.dry_run }}, Ziel $RELEASE_BRANCH"
+
+  # ------------------------------------------------------------------------------------------
+  node-image:
+    needs: [guard]
+    name: Node-Image ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 nur mit Input "arm64" (fromJSON, weil include keine Bedingungen kennt)
+        include: ${{ fromJSON(inputs.arm64 && '[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-24.04"}]') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image-Tag aus dem Demo-Namen
+        id: tag
+        run: |
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" --out /tmp/lock >/dev/null
+          echo "tag=$(sed -n 's/^NODE_IMAGE_TAG=//p' /tmp/lock)" >> "$GITHUB_OUTPUT"
+      - name: Bauen, packen, messen
+        run: |
+          build/build-node-local.sh --engine docker \
+            --repo "${{ inputs.edumpi_repo }}" --ref "${{ inputs.edumpi_ref }}" \
+            --tag "${{ steps.tag.outputs.tag }}" --out out/image | tee build.log
+          docker run --rm --entrypoint cat "${{ steps.tag.outputs.tag }}" /etc/edumpi/EDUMPI_SHA > out/image/EDUMPI_SHA
+      - name: Größenlimit prüfen
+        run: |
+          f=out/image/edumpi-node-${{ matrix.arch }}.tar.gz
+          size=$(stat -c %s "$f")
+          echo "$f: $(( size / 1000000 )) MB"
+          if (( size > IMAGE_LIMIT_MB * 1000000 )); then
+            echo "::error::Node-Image ${{ matrix.arch }} ist größer als $IMAGE_LIMIT_MB MB (Variante 'direkt im Repo')"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: out/image/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'amd64'
+        with:
+          name: examples
+          path: examples/*.c
+          if-no-files-found: error
+          retention-days: 7
+
+  # ------------------------------------------------------------------------------------------
+  gui:
+    needs: [guard]
+    name: GUI ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-22.04
+            qt_arch: linux_gcc_64
+          - name: macos-arm64
+            runner: macos-15   # macos-14 wurde am 02.11.2026 von GitHub abgeschaltet
+            qt_arch: clang_64
+          - name: windows-x86_64
+            runner: windows-latest
+            qt_arch: win64_mingw
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt installieren
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ inputs.qt_version }}
+          arch: ${{ matrix.qt_arch }}
+          # qtquicktimeline: von QtQuick3D gebraucht, sonst findet macdeployqt QtQuickTimeline nicht
+          modules: 'qtquick3d qtshadertools qtquicktimeline'
+          tools: ${{ runner.os == 'Windows' && 'tools_mingw1510 tools_ninja tools_cmake' || '' }}
+          # aqtinstall 3.3.0 (letztes PyPI-Release) kennt die neue Ordnerstruktur des Qt-Spiegels
+          # für Windows ab Qt 6.11 nicht; Fix ist miurahr/aqtinstall#1000 (gemergt 03/2026, kein Release).
+          # Sobald aqtinstall > 3.3.0 erscheint, Zeile entfernen.
+          aqtsource: ${{ runner.os == 'Windows' && 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b' || '' }}
+          cache: true
+
+      - name: Abhängigkeiten (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libpq-dev pkg-config ninja-build \
+            libfuse2 libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 patchelf
+      - name: Abhängigkeiten (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libpq ninja
+      - name: Abhängigkeiten (Windows, libpq aus MSYS2)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-postgresql
+          location: C:\msys64-pg
+
+      - name: GUI bauen und packen (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          build/build-gui.sh --repo "${{ inputs.gui_repo }}" --ref "${{ inputs.gui_ref }}" \
+            --qt-dir "$QT_ROOT_DIR" --out out/gui
+          cp build/out/gui.sha out/gui/GUI_SHA
+      - name: GUI bauen und packen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory -Filter 'mingw*' | Select-Object -First 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File build\build-gui.ps1 `
+            -Repo "${{ inputs.gui_repo }}" -Ref "${{ inputs.gui_ref }}" `
+            -QtDir "$env:QT_ROOT_DIR" -MinGwBin "$($mingw.FullName)\bin" `
+            -PgRoot 'C:\msys64-pg\msys64\mingw64' -Out out\gui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }  # sonst folgt nur ein irreführender Copy-Item-Fehler
+          Copy-Item build\out\gui.sha out\gui\GUI_SHA
+
+      - name: Größe
+        shell: bash
+        run: ls -l out/gui/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.name }}
+          path: out/gui/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ------------------------------------------------------------------------------------------
+  smoke-test:
+    name: Smoke-Test (Linux, amd64)
+    needs: [node-image, gui]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-amd64
+          path: image/
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-linux-x86_64
+          path: gui/
+      - name: demo.lock für den Test schreiben
+        run: |
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" \
+            --edumpi-repo "${{ inputs.edumpi_repo }}" --edumpi-ref "${{ inputs.edumpi_ref }}" --edumpi-sha "$(cat image/EDUMPI_SHA)" \
+            --gui-repo "${{ inputs.gui_repo }}" --gui-ref "${{ inputs.gui_ref }}" --gui-sha "$(cat gui/GUI_SHA)"
+          cat demo.lock
+      - name: Stack starten (wie ein Tester, ohne GUI)
+        run: ./start.sh -y --no-gui --nodes 2
+      - name: Schema und Nodes prüfen
+        run: |
+          set -x
+          docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T db \
+            psql -U edumpi -d edumpi -c '\dt' | grep -q edumpi_running_data
+          docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T login sinfo -N
+      - name: MPI-Job wie aus der GUI absetzen und Messdaten prüfen
+        run: |
+          set -euo pipefail
+          . .run/ports
+          SSH="ssh -p $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes dev@127.0.0.1"
+          SCP="scp -P $EDUMPI_SSH_PORT -i .run/ssh/demo_key -o UserKnownHostsFile=.run/ssh/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes"
+          $SSH 'mkdir -p ~/eduMPI_files'
+          # mpirun bindet je Rank 2 physische Kerne (--map-by :PE=2), Slurm zählt aber Threads.
+          # Ohne cgroups sieht mpirun die Kerne des Runners; private Repos bekommen nur 2 vCPUs
+          # (= 1 Kern mit Hyperthreading) -> "Out of resource". Nur dann auf Threads ausweichen.
+          cores=$(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l)
+          lscpu | grep -E '^CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)' || true
+          hwt=""
+          if (( cores < 2 )); then
+            hwt="--use-hwthread-cpus"
+            echo "::notice::Runner hat nur $cores physischen Kern, mpirun nutzt Hardware-Threads (nur Smoke-Test)"
+          fi
+          cat > /tmp/job.sh <<JOB
+          #!/usr/bin/env bash
+          #SBATCH --partition=all
+          #SBATCH --ntasks=2
+          #SBATCH --cpus-per-task=2
+          export DB_HOST=127.0.0.1 DB_PORT=$EDUMPI_DB_PORT DB_NAME=edumpi DB_USER=edumpi DB_PW=edumpi
+          export OMPI_MCA_coll_han_priority=0 EDUMPI_PROGRAM=smoke.c
+          /opt/edumpi/bin/mpicc smoke.c -o smoke -lm
+          /opt/edumpi/bin/mpirun -n \$SLURM_NTASKS --map-by :PE=2 $hwt --mca pml ob1 ./smoke
+          JOB
+          cat > /tmp/smoke.c <<'SRC'
+          #include <mpi.h>
+          #include <stdio.h>
+          int main(int argc, char **argv) {
+              int rank, size, i, buf = 0;
+              MPI_Init(&argc, &argv);
+              MPI_Comm_rank(MPI_COMM_WORLD, &rank); MPI_Comm_size(MPI_COMM_WORLD, &size);
+              for (i = 0; i < 2000; i++) {
+                  if (rank == 0) { MPI_Send(&i, 1, MPI_INT, 1 % size, 0, MPI_COMM_WORLD); MPI_Recv(&buf, 1, MPI_INT, 1 % size, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE); }
+                  else if (rank == 1) { MPI_Recv(&buf, 1, MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE); MPI_Send(&buf, 1, MPI_INT, 0, 0, MPI_COMM_WORLD); }
+                  MPI_Bcast(&buf, 1, MPI_INT, 0, MPI_COMM_WORLD);
+              }
+              if (rank == 0) printf("smoke ok, %d ranks\n", size);
+              MPI_Finalize(); return 0;
+          }
+          SRC
+          $SCP /tmp/job.sh /tmp/smoke.c dev@127.0.0.1:eduMPI_files/
+          job=$($SSH 'cd ~/eduMPI_files && chmod +x job.sh && nix-shell -p --run "sbatch --parsable ./job.sh"')
+          echo "Job $job"
+          for i in $(seq 60); do st=$($SSH "squeue -j $job -h -o %T"); [[ -z "$st" ]] && break; sleep 2; done
+          $SSH "cat eduMPI_files/slurm-$job.out"
+          $SSH "grep -q 'smoke ok' eduMPI_files/slurm-$job.out"
+          rows=$(docker compose --env-file .env.demo -f compose.yml -f .run/nodes.yml exec -T db \
+            psql -U edumpi -d edumpi -tA -c "select count(*) from edumpi_running_data where edumpi_run_id = $job")
+          echo "Messdaten für Run $job: $rows Zeilen"
+          (( rows > 0 ))
+      - name: Host-Bibliotheken für die AppImage
+        # AppImages bündeln OpenGL, Fontconfig usw. absichtlich nicht (liegen auf jedem
+        # Desktop-Linux); dem Runner-Image fehlen sie (libOpenGL.so.0). Mesa für Software-OpenGL.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopengl0 libgl1 libegl1 libglx-mesa0 \
+            libgl1-mesa-dri libfontconfig1 libfreetype6 libxkbcommon0 libdbus-1-3
+          # Die AppImage bringt nur das xcb-Plattform-Plugin mit (wie beim Nutzer) -> virtueller
+          # X-Server statt "offscreen", plus die xcb-Bibliotheken, die Qt 6 vom Host erwartet
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 libxcb-sync1 libxcb-xinput0
+      - name: GUI headless (--selftest verbindet DB und Cluster über die Demo-Datei)
+        run: |
+          mkdir -p .run/gui && tar xzf gui/linux-x86_64.tar.gz -C .run/gui
+          app=$(find .run/gui -name '*.AppImage' | head -1); chmod +x "$app"
+          EDUMPI_DEMO_ENV="$PWD/.run/demo.env" APPIMAGE_EXTRACT_AND_RUN=1 \
+            timeout 60 xvfb-run -a -s '-screen 0 1920x1080x24' "$app" --selftest
+      - name: Aufräumen
+        if: always()
+        run: ./stop.sh --purge -y || true
+
+  # ------------------------------------------------------------------------------------------
+  assemble:
+    name: Zusammenbauen und veröffentlichen
+    needs: [smoke-test]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # aktueller Stand: Skripte, README, diese Workflow-Datei
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: image/
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gui-*
+          path: gui/
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: examples
+          path: examples/
+      - name: demo.lock schreiben
+        run: |
+          edumpi_sha=$(cat image/EDUMPI_SHA); gui_sha=$(cat gui/GUI_SHA)
+          rm -f image/EDUMPI_SHA gui/GUI_SHA image/.gitkeep gui/.gitkeep
+          build/write-lock.sh --demo-name "${{ inputs.demo_name }}" \
+            --edumpi-repo "${{ inputs.edumpi_repo }}" --edumpi-ref "${{ inputs.edumpi_ref }}" --edumpi-sha "$edumpi_sha" \
+            --gui-repo "${{ inputs.gui_repo }}" --gui-ref "${{ inputs.gui_ref }}" --gui-sha "$gui_sha"
+          cat demo.lock
+          echo "edumpi_short=${edumpi_sha:0:7}" >> "$GITHUB_ENV"
+          echo "gui_short=${gui_sha:0:7}" >> "$GITHUB_ENV"
+      - name: Release-Inhalt auf das für Nutzer Nötige kürzen
+        run: |
+          # Build-Skripte braucht nur master; die Workflow-Datei bleibt, weil GitHub "Run workflow"
+          # nur anbietet, wenn sie auf dem Standard-Branch liegt
+          rm -rf build
+          # README des Release-Branches: die Nutzer-README (Bilder in docs/screenshots/ bleiben),
+          # sonst die README von master ohne den Entwickler-Teil (ab "## Für Entwickler").
+          # In beiden Fällen kommt der Hinweis auf master ans Ende
+          if [ -f docs/README.user.md ]; then
+            mv docs/README.user.md README.release
+          else
+            awk '/^## Für Entwickler/{exit} {print}' README.md > README.release
+          fi
+          # Testvariante auf eigenem Branch: Hinweis oben, damit niemand sie für die Demo hält und
+          # der Klon den richtigen Branch nimmt
+          if [ "$RELEASE_BRANCH" != demo-release ]; then
+            note="> **Testvariante auf dem Branch \`$RELEASE_BRANCH\`, nicht die eigentliche Demo.** Klonen mit \`git clone --depth 1 -b $RELEASE_BRANCH https://github.com/$GITHUB_REPOSITORY.git\`, als ZIP vorher diesen Branch wählen."
+            { printf '%s\n\n' "$note"; cat README.release; } > README.tmp && mv README.tmp README.release
+          fi
+          printf '\n## Quellcode und Build\n\nBuild-Skripte, Workflow-Beschreibung und technische Doku liegen im Branch\n[`master`](../../tree/master). Dieser Branch wird bei jeder neuen Demo komplett ersetzt.\n' >> README.release
+          mv README.release README.md
+      - name: Orphan-Commit erzeugen und force-pushen
+        run: |
+          git config user.name "edumpi-demo-bot"
+          git config user.email "edumpi-demo-bot@users.noreply.github.com"
+          git checkout --orphan "$RELEASE_BRANCH"
+          git add -A
+          git commit -q -m "${{ inputs.demo_name }} (EduMPI ${edumpi_short}, GUI ${gui_short})" \
+            -m "Node-Image amd64/arm64, GUI Linux/macOS/Windows, Beispiele, demo.lock mit Prüfsummen."
+          git log --stat -1 | head -40
+          git push --force origin "HEAD:refs/heads/$RELEASE_BRANCH"   # legt den Branch an, falls er fehlt

@@ -1,0 +1,26 @@
+# Stand der EduMPI-Demo. Schreibt der Release-Workflow (build/write-lock.sh); die Startskripte
+# lesen Image-Tag, Dateinamen und Prüfsummen hieraus. Format: KEY=Wert, eine Zeile pro Eintrag.
+DEMO_NAME=Demo 1
+DEMO_DATE=2026-11-25
+NODE_IMAGE_TAG=edumpi-demo-node:demo-1
+
+# Quell-Repos und die gebauten Commits
+EDUMPI_REPO=https://github.com/Sithies/EduMPI_measurement
+EDUMPI_REF=feature/dev-container
+EDUMPI_SHA=7af54c19906fbae7e1c6e31c2a61504208946c2b
+GUI_REPO=https://github.com/Sithies/EduMPI_GUI
+GUI_REF=feature/demo-mode
+GUI_SHA=a731296743d3bc55415cb48a635c39ab63e72aa9
+TIMESCALE_IMAGE=timescale/timescaledb:latest-pg17
+
+# Artefakte: Pfad relativ zum Repo und SHA256. Leere Prüfsumme = noch nicht gebaut.
+IMAGE_AMD64=image/edumpi-node-amd64.tar.gz
+IMAGE_AMD64_SHA256=93b5af0efdd4ca7b0052f25debbfb1b7171d8e1f6300210241f61bc74319a46a
+IMAGE_ARM64=image/edumpi-node-arm64.tar.gz
+IMAGE_ARM64_SHA256=b0dbb96c8d07bbed6209b80b39ff788c2c94547e46304e7f335a6e99fdfd19b6
+GUI_LINUX_X86_64=gui/linux-x86_64.tar.gz
+GUI_LINUX_X86_64_SHA256=dc77f63942a2277added59d989be935336b0a409137d49465554de5780c43b8b
+GUI_MACOS_ARM64=gui/macos-arm64.zip
+GUI_MACOS_ARM64_SHA256=679cddef03525a6a719f7f83fb97b3c7963e5d09409be1f1788d7951cbd450e5
+GUI_WINDOWS_X86_64=gui/windows-x86_64.zip
+GUI_WINDOWS_X86_64_SHA256=c7f9b7c8ddc8e55285298ea2251384b71a6c1853098e35dbcde2ef397406d718

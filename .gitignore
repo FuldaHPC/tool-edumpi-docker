@@ -1,0 +1,6 @@
+# Laufzeitdaten des Startskripts: entpackte GUI, generierte Compose-Datei, Env-Datei, Key-Kopie
+.run/
+# Lokale Build-Ausgaben (Quell-Checkouts, Zwischenstände); fertige Artefakte liegen in image/ und gui/
+build/out/
+*.log
+.DS_Store

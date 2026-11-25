@@ -5,7 +5,7 @@ DEMO_DATE=1970-01-01
 NODE_IMAGE_TAG=edumpi-demo-node:demo-1
 
 # Quell-Repos und die gebauten Commits
-EDUMPI_REPO=https://github.com/Sithies/EduMPI
+EDUMPI_REPO=https://github.com/Sithies/EduMPI_measurement
 EDUMPI_REF=feature/dev-container
 EDUMPI_SHA=
 GUI_REPO=https://github.com/Sithies/EduMPI_GUI

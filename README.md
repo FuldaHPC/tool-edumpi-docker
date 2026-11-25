@@ -3,9 +3,11 @@
 > **Inoffizielle Demo zum Ausprobieren, nicht das offizielle Release.**
 > Dieses Repo enthält eine abgespeckte, festgezurrte Version von EduMPI und der EduMPI-GUI, die man
 > ohne Cluster-Zugang, ohne Qt und ohne Build auf dem eigenen Rechner durchklicken kann.
-> Die offiziellen Projekte: [EduMPI](https://github.com/AnnaLena77/EduMPI) (Open-MPI-Fork mit
-> Messung) und [EduMPI_GUI](https://github.com/AnnaLena77/EduMPI_GUI) (Qt-Oberfläche).
-> Gebaut wird hier aus den Forks [Sithies/EduMPI](https://github.com/Sithies/EduMPI) und
+> Die offiziellen Projekte: [EduMPI_measurement](https://github.com/AnnaLena77/EduMPI_measurement)
+> (Messbibliothek, Nachfolger des Open-MPI-Forks [EduMPI](https://github.com/AnnaLena77/EduMPI)) und
+> [EduMPI_GUI](https://github.com/AnnaLena77/EduMPI_GUI) (Qt-Oberfläche).
+> Gebaut wird hier aus den Forks [Sithies/EduMPI_measurement](https://github.com/Sithies/EduMPI_measurement)
+> (mit Open MPI aus [FuldaHPC/code-ompi_edumpi_t](https://github.com/FuldaHPC/code-ompi_edumpi_t)) und
 > [Sithies/EduMPI_GUI](https://github.com/Sithies/EduMPI_GUI); welcher Stand genau, steht in
 > [`demo.lock`](demo.lock).
 
@@ -116,7 +118,7 @@ lokaler Build:
 
 | Skript | Was es tut |
 | --- | --- |
-| `build/build-node-local.sh` | baut `build/node.Dockerfile` (Multi-Stage: EduMPI-Release-Build, dann schlankes Runtime-Image mit Slurm, SSH, gcc), packt es per `save \| gzip` nach `image/`, misst die Größe gegen das 95-MB-Limit und kopiert die Beispielprogramme aus dem Image nach `examples/` |
+| `build/build-node-local.sh` | baut `build/node.Dockerfile` (Multi-Stage: Release-Build von Open MPI und `libedumpi.so` aus EduMPI_measurement, dann schlankes Runtime-Image mit Slurm, SSH, gcc), packt es per `save \| gzip` nach `image/`, misst die Größe gegen das 95-MB-Limit und kopiert die Beispielprogramme aus dem Image nach `examples/` |
 | `build/build-gui.sh` | Linux: AppImage mit linuxdeploy; macOS: `.app` mit macdeployqt. `--src ../EduMPI_GUI` baut aus einem lokalen Checkout |
 | `build/build-gui.ps1` | Windows: MinGW-Build plus `windeployqt`, libpq-DLLs aus MSYS2 |
 | `build/write-lock.sh` | schreibt `demo.lock` mit Commits und SHA256 der vorhandenen Artefakte |

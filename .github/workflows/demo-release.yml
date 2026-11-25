@@ -20,11 +20,11 @@ on:
         required: true
         default: 'Demo 1'
       edumpi_repo:
-        description: 'EduMPI-Repo'
+        description: 'Repo der Messbibliothek (EduMPI_measurement)'
         required: true
-        default: 'https://github.com/Sithies/EduMPI'
+        default: 'https://github.com/Sithies/EduMPI_measurement'
       edumpi_ref:
-        description: 'EduMPI-Branch, Tag oder Commit (muss dev/ enthalten, bis dev-container in master ist)'
+        description: 'EduMPI_measurement-Branch, Tag oder Commit (muss dev/ enthalten, bis dev-container in main ist)'
         required: true
         default: 'feature/dev-container'
       gui_repo:

@@ -1,23 +1,32 @@
 # syntax=docker/dockerfile:1
-# Schlankes Runtime-Image für die EduMPI-Demo: EduMPI (Open-MPI-Fork mit Messung) plus
-# simulierter Slurm-Cluster. Ein Image für die Rollen "login" (slurmctld + sshd) und
-# "node" (slurmd); die Rolle setzt EDUMPI_ROLE, die Node-Anzahl EDUMPI_NODES.
+# Schlankes Runtime-Image für die EduMPI-Demo: Open MPI mit MPI_T-Events
+# (FuldaHPC/code-ompi_edumpi_t) plus die Messbibliothek aus EduMPI_measurement (libedumpi.so,
+# per LD_PRELOAD) plus simulierter Slurm-Cluster. Ein Image für die Rollen "login"
+# (slurmctld + sshd) und "node" (slurmd); die Rolle setzt EDUMPI_ROLE, die Node-Anzahl EDUMPI_NODES.
 #
-# Abgeleitet vom Dev-Container in EduMPI/dev (Containerfile), aber ohne Toolchain für den
-# EduMPI-Build, ohne Score-P und ohne Entwickler-Werkzeuge. gcc bleibt drin, weil die GUI das
-# MPI-Programm im Slurm-Job mit mpicc kompiliert.
+# Abgeleitet vom Dev-Container in EduMPI_measurement/dev (Containerfile), aber ohne Toolchain,
+# ohne Score-P und ohne Entwickler-Werkzeuge. gcc bleibt drin, weil die GUI das MPI-Programm im
+# Slurm-Job mit mpicc kompiliert.
+#
+# Layout wie im Dev-Cluster: /opt/ompi = Open MPI, /opt/edumpi = Installationspfad der GUI
+# (Wrapper bin/mpicc und bin/mpirun, mpirun lädt lib/libedumpi.so in die Ranks).
 #
 #   docker build -f build/node.Dockerfile --build-arg EDUMPI_REF=<ref> -t edumpi-demo-node build/
+#   OMPI_REF leer = Standard aus EduMPI_measurement/dev/build-ompi.sh
 
-ARG EDUMPI_REPO=https://github.com/Sithies/EduMPI
+ARG EDUMPI_REPO=https://github.com/Sithies/EduMPI_measurement
 ARG EDUMPI_REF=feature/dev-container
+ARG OMPI_REPO=
+ARG OMPI_REF=
 
 # ---------------------------------------------------------------------------------------
-# Stage 1: EduMPI aus dem Quell-Repo bauen (Release-Build, ohne Fortran, OpenSHMEM, ROMIO)
+# Stage 1: Open MPI und Messbibliothek bauen (Release, ohne Fortran, OpenSHMEM, ROMIO)
 # ---------------------------------------------------------------------------------------
 FROM ubuntu:24.04 AS build
 ARG EDUMPI_REPO
 ARG EDUMPI_REF
+ARG OMPI_REPO
+ARG OMPI_REF
 
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get install -y --no-install-recommends \
@@ -26,36 +35,37 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src/EduMPI
-# Fetch per Ref (Branch, Tag oder Commit-SHA), flach; Submodule (openpmix, prrte, oac) ebenso.
-# Der aufgelöste Commit landet in /src/EDUMPI_SHA für demo.lock.
+# Messbibliothek: Fetch per Ref (Branch, Tag oder Commit-SHA), flach. Der aufgelöste Commit
+# landet in /src/EDUMPI_SHA für demo.lock.
 RUN git init -q . \
     && git remote add origin "$EDUMPI_REPO" \
     && git fetch -q --depth 1 origin "$EDUMPI_REF" \
     && git checkout -q FETCH_HEAD \
-    && git submodule update -q --init --recursive --depth 1 \
     && git rev-parse HEAD > /src/EDUMPI_SHA
 
-# -DENABLE_ANALYSIS + libpq schalten die EduMPI-Messung ein (wie dev/build-edumpi.sh),
-# aber als Release-Build. Weggelassen: Fortran-Bindings, OpenSHMEM, ROMIO, Doku.
-RUN ./autogen.pl \
-    && ./configure --prefix=/opt/edumpi \
-        --disable-debug --disable-debug-symbols \
-        --disable-mpi-fortran --disable-oshmem --disable-io-romio \
-        --disable-sphinx \
-        CPPFLAGS="-DENABLE_ANALYSIS -I/usr/include/postgresql" \
-        LIBS="-lpq" \
-    && make -j"$(nproc)" \
-    && make install
+# Open MPI mit dem Skript des Dev-Containers (Repo, Ref und configure-Grundoptionen kommen von
+# dort; leere OMPI_REPO/OMPI_REF = Standard des Skripts), zusätzlich als Release ohne
+# Debug-Symbole und ohne ROMIO
+RUN OMPI_PREFIX=/opt/ompi OMPI_SRC=/src/ompi \
+    OMPI_CONFIGURE_EXTRA="--disable-debug --disable-debug-symbols --disable-io-romio" \
+    dev/build-ompi.sh
+
+# libedumpi.so mit PostgreSQL-Sink und der Installationspfad der GUI (/opt/edumpi)
+RUN make CC=/opt/ompi/bin/mpicc PG=1 \
+        PQINC="$(pg_config --includedir)" PQLIB="$(pg_config --libdir)" libedumpi.so \
+    && dev/make-prefix.sh /opt/ompi /opt/edumpi libedumpi.so \
+    && cat /opt/edumpi/VERSION
 
 # Abspecken: Symbole strippen, Werkzeuge und Doku entfernen, die der Cluster nicht braucht.
-# include/ bleibt (mpicc braucht mpi.h), share/openmpi und share/pmix bleiben (Hilfetexte,
-# MCA-Parameter).
-RUN cd /opt/edumpi \
+# include/ bleibt (mpicc braucht mpi.h), share/openmpi, share/prte und share/pmix bleiben
+# (Hilfetexte, MCA-Parameter).
+RUN cd /opt/ompi \
     && find lib bin -type f \( -name '*.so*' -o -perm -u+x \) -exec strip --strip-unneeded {} + 2>/dev/null; \
-    cd /opt/edumpi \
+    strip --strip-unneeded /opt/edumpi/lib/libedumpi.so; \
+    cd /opt/ompi \
     && rm -rf share/doc share/man lib/pkgconfig lib/*.la lib/*.a \
     && rm -f bin/hwloc-* bin/lstopo* bin/event_rpcgen.py bin/mpiCC bin/mpic++ bin/mpicxx bin/oshrun \
-    && du -sh /opt/edumpi /opt/edumpi/*
+    && du -sh /opt/ompi /opt/ompi/* /opt/edumpi
 
 # ---------------------------------------------------------------------------------------
 # Stage 2: Runtime-Image
@@ -97,6 +107,7 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
 # Nutzer für SSH-Login und Jobs; die GUI legt alles unter /home/<user>/eduMPI_files ab
 RUN useradd -m -u 1001 -s /bin/bash dev
 
+COPY --from=build /opt/ompi /opt/ompi
 COPY --from=build /opt/edumpi /opt/edumpi
 
 # Slurm: fester (unsicherer, öffentlicher) Demo-Munge-Key und cgroup-freie Konfiguration
@@ -123,18 +134,21 @@ COPY node/entrypoint.sh /usr/local/sbin/edumpi-entrypoint
 RUN chmod 755 /usr/local/bin/nix-shell /usr/local/sbin/edumpi-entrypoint
 
 COPY --from=build /src/EDUMPI_SHA /etc/edumpi/EDUMPI_SHA
+COPY --from=build /opt/ompi/OMPI_SOURCE /etc/edumpi/OMPI_SOURCE
 
-# Beispielprogramme aus dem EduMPI-Stand (nur C mit MPI_Init, nur die startet die Messung):
-# edumpi_test.c aus dev/examples zeigt alle Kommunikationsmuster, dazu die Open-MPI-Klassiker.
+# Beispielprogramme: edumpi_test.c aus EduMPI_measurement/dev/examples zeigt alle
+# Kommunikationsmuster, dazu die Klassiker aus den Open-MPI-Quellen.
 # build-node-local.sh exportiert den Ordner ins Demo-Repo (examples/), im Cluster liegt er unter
 # /opt/edumpi/examples für Tests per ssh.
 COPY --from=build /src/EduMPI/dev/examples/edumpi_test.c \
-                  /src/EduMPI/examples/hello_c.c \
-                  /src/EduMPI/examples/ring_c.c \
-                  /src/EduMPI/examples/connectivity_c.c /opt/edumpi/examples/
+                  /src/ompi/examples/hello_c.c \
+                  /src/ompi/examples/ring_c.c \
+                  /src/ompi/examples/connectivity_c.c /opt/edumpi/examples/
 
-ENV EDUMPI_PREFIX=/opt/edumpi \
+# Im PATH das reine Open MPI (GUI-Modus "ohne EduMPI"); gemessen wird über /opt/edumpi/bin/mpirun
+ENV OMPI_PREFIX=/opt/ompi \
+    EDUMPI_PREFIX=/opt/edumpi \
     TZ=UTC
-ENV PATH=${EDUMPI_PREFIX}/bin:${PATH}
+ENV PATH=${OMPI_PREFIX}/bin:${PATH}
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/sbin/edumpi-entrypoint"]

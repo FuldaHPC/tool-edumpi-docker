@@ -11,7 +11,6 @@ Prozesse wählen (Obergrenze steht im Feld) und „Start MPI-Program“ drücken
 | `hello_c.c` | Jeder Rank meldet sich einmal. Fast keine Kommunikation, gut um den Ablauf eines Jobs zu sehen. |
 | `connectivity_c.c` | Jeder Rank tauscht einmal mit jedem anderen eine Nachricht aus. Volle Matrix. |
 
-Die Dateien stammen aus dem EduMPI-Stand, der im Node-Image steckt (`demo.lock`, Schlüssel
-`EDUMPI_SHA`), und werden beim Bauen des Images von `build/build-node-local.sh` hierher kopiert.
-Im Cluster liegen sie zusätzlich unter `/opt/edumpi/examples`. Eigene Programme müssen `MPI_Init`
-aufrufen (nicht `MPI_Init_thread`), sonst zeichnet EduMPI nichts auf.
+`edumpi_test.c` stammt aus dem EduMPI_measurement-Stand, der im Node-Image steckt (`demo.lock`,
+Schlüssel `EDUMPI_SHA`), die anderen aus den Open-MPI-Quellen; `build/build-node-local.sh` kopiert
+sie beim Bauen des Images hierher. Im Cluster liegen sie zusätzlich unter `/opt/edumpi/examples`.

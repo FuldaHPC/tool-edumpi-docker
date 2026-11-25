@@ -1,9 +1,10 @@
 # EduMPI Demo
 
 > **Inoffizielle Demo zum Ausprobieren, nicht das offizielle Release.**
-> Offizielle Projekte: [EduMPI](https://github.com/AnnaLena77/EduMPI) (Open-MPI-Fork mit Messung)
-> und [EduMPI_GUI](https://github.com/AnnaLena77/EduMPI_GUI) (Qt-Oberfläche). Gebaut wird hier aus
-> den Forks [Sithies/EduMPI](https://github.com/Sithies/EduMPI) und
+> Offizielle Projekte: [EduMPI_measurement](https://github.com/AnnaLena77/EduMPI_measurement)
+> (Messbibliothek, Nachfolger von [EduMPI](https://github.com/AnnaLena77/EduMPI)) und
+> [EduMPI_GUI](https://github.com/AnnaLena77/EduMPI_GUI) (Qt-Oberfläche). Gebaut wird hier aus
+> den Forks [Sithies/EduMPI_measurement](https://github.com/Sithies/EduMPI_measurement) und
 > [Sithies/EduMPI_GUI](https://github.com/Sithies/EduMPI_GUI); welcher Stand genau, steht in
 > [`demo.lock`](/demo.lock).
 
@@ -170,8 +171,7 @@ In [`examples/`](/examples/) liegen vier C-Programme zum Ausprobieren:
 | `connectivity_c.c` | Jeder Prozess tauscht einmal mit jedem anderen eine Nachricht aus |
 | `hello_c.c` | Jeder Prozess meldet sich einmal. Fast keine Kommunikation, gut um den Ablauf zu sehen |
 
-Eigene Programme wählt man genauso über **Upload**. Sie müssen `MPI_Init` aufrufen, nicht
-`MPI_Init_thread`, sonst zeichnet EduMPI nichts auf.
+Eigene Programme wählt man genauso über **Upload** (C mit `MPI_Init` oder `MPI_Init_thread`).
 
 ## Stoppen und Aufräumen
 

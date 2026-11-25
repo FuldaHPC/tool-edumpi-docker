@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-demo_name="Demo 1"; edumpi_repo="https://github.com/Sithies/EduMPI"; edumpi_ref=""; edumpi_sha=""
+demo_name="Demo 1"; edumpi_repo="https://github.com/Sithies/EduMPI_measurement"; edumpi_ref=""; edumpi_sha=""
 gui_repo="https://github.com/Sithies/EduMPI_GUI"; gui_ref=""; gui_sha=""
 timescale="timescale/timescaledb:latest-pg17"; out="demo.lock"
 while (( $# )); do

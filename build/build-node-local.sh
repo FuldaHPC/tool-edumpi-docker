@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # Baut das Demo-Node-Image lokal, packt es wie im Release (save | gzip) und misst die Größe.
 #   build/build-node-local.sh                      # Docker oder Podman, native Architektur
-#   build/build-node-local.sh --ref <edumpi-ref>   # anderer EduMPI-Stand
+#   build/build-node-local.sh --ref <edumpi-ref>   # anderer Stand von EduMPI_measurement
 #   build/build-node-local.sh --platform linux/arm64   # Cross-Build (braucht QEMU/binfmt)
 #   build/build-node-local.sh --no-build           # nur vorhandenes Image packen und messen
 #   build/build-node-local.sh --tag edumpi-demo-node:demo-1   # Tag wie in demo.lock (CI)
 #   build/build-node-local.sh --examples DIR               # Beispielordner woanders ablegen
 # Ausgabe: image/edumpi-node-<arch>.tar.gz plus Größenbericht; Grenze für "direkt im Repo"
 # sind 95 MB (Abschnitt 6 des Auftrags). Zusätzlich landen die Beispielprogramme aus dem Image
-# (/opt/edumpi/examples, Stand des gebauten EduMPI) in examples/.
+# (/opt/edumpi/examples, Stand des gebauten EduMPI_measurement) in examples/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${EDUMPI_DEMO_IMAGE:-edumpi-demo-node:local}"
 LIMIT_MB=95
 
-repo="https://github.com/Sithies/EduMPI"
+repo="https://github.com/Sithies/EduMPI_measurement"
 ref="feature/dev-container"
 platform=""
 engine="${EDUMPI_ENGINE:-}"
